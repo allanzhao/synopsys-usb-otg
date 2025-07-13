@@ -9,8 +9,8 @@ use crate::ral::{
 };
 use crate::UsbPeripheral;
 
-pub fn fifo_write(usb: UsbRegisters, channel: impl Into<usize>, mut buf: &[u8]) {
-    let fifo = usb.fifo(channel.into());
+pub fn fifo_write(regs: UsbRegisters, channel: impl Into<usize>, mut buf: &[u8]) {
+    let fifo = regs.fifo(channel.into());
 
     while buf.len() >= 4 {
         let mut u32_bytes = [0u8; 4];
@@ -25,8 +25,8 @@ pub fn fifo_write(usb: UsbRegisters, channel: impl Into<usize>, mut buf: &[u8]) 
     }
 }
 
-pub fn fifo_read_into(usb: UsbRegisters, buf: &[VolatileCell<u32>]) {
-    let fifo = usb.fifo(0);
+pub fn fifo_read_into(regs: UsbRegisters, buf: &[VolatileCell<u32>]) {
+    let fifo = regs.fifo(0);
 
     for p in buf {
         let word = fifo.read();

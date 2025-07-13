@@ -680,8 +680,8 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
                         0x06 => {
                             // SETUP received
                             // flushing TX if something stuck in control endpoint
-                            let ep = regs.endpoint_in(epnum as usize);
-                            if read_reg!(endpoint_in, ep, DIEPTSIZ, PKTCNT) != 0 {
+                            let ep_regs = regs.endpoint_in(epnum as usize);
+                            if read_reg!(endpoint_in, ep_regs, DIEPTSIZ, PKTCNT) != 0 {
                                 modify_reg!(otg_global, regs.global(), GRSTCTL, TXFNUM: epnum, TXFFLSH: 1);
                                 while read_reg!(otg_global, regs.global(), GRSTCTL, TXFFLSH) == 1 {}
                             }
@@ -691,8 +691,8 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
                             // OUT completed | SETUP completed
                             // Re-enable the endpoint, F429-like chips only
                             if core_id == 0x0000_1200 || core_id == 0x0000_1100 {
-                                let ep = regs.endpoint_out(epnum as usize);
-                                modify_reg!(endpoint_out, ep, DOEPCTL, CNAK: 1, EPENA: 1);
+                                let ep_regs = regs.endpoint_out(epnum as usize);
+                                modify_reg!(endpoint_out, ep_regs, DOEPCTL, CNAK: 1, EPENA: 1);
                             }
                             read_reg!(otg_global, regs.global(), GRXSTSP); // pop GRXSTSP
                         }
@@ -719,8 +719,8 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
                                     || core_id == 0x0000_3000
                                     || core_id == 0x0000_3100
                                 {
-                                    let ep = regs.endpoint_out(epnum as usize);
-                                    modify_reg!(endpoint_out, ep, DOEPCTL, CNAK: 1, EPENA: 1);
+                                    let ep_regs = regs.endpoint_out(epnum as usize);
+                                    modify_reg!(endpoint_out, ep_regs, DOEPCTL, CNAK: 1, EPENA: 1);
                                 }
                             }
                         }
