@@ -9,28 +9,28 @@ use critical_section::{CriticalSection, Mutex};
 use usb_device::endpoint::EndpointAddress;
 use usb_device::{Result, UsbDirection, UsbError};
 
-pub fn set_stalled(usb: UsbRegisters, address: EndpointAddress, stalled: bool) {
+pub fn set_stalled(regs: UsbRegisters, address: EndpointAddress, stalled: bool) {
     critical_section::with(|_| match address.direction() {
         UsbDirection::Out => {
-            let ep = usb.endpoint_out(address.index() as usize);
-            modify_reg!(endpoint_out, ep, DOEPCTL, STALL: stalled as u32);
+            let ep_regs = regs.endpoint_out(address.index() as usize);
+            modify_reg!(endpoint_out, ep_regs, DOEPCTL, STALL: stalled as u32);
         }
         UsbDirection::In => {
-            let ep = usb.endpoint_in(address.index() as usize);
-            modify_reg!(endpoint_in, ep, DIEPCTL, STALL: stalled as u32);
+            let ep_regs = regs.endpoint_in(address.index() as usize);
+            modify_reg!(endpoint_in, ep_regs, DIEPCTL, STALL: stalled as u32);
         }
     })
 }
 
-pub fn is_stalled(usb: UsbRegisters, address: EndpointAddress) -> bool {
+pub fn is_stalled(regs: UsbRegisters, address: EndpointAddress) -> bool {
     let stall = match address.direction() {
         UsbDirection::Out => {
-            let ep = usb.endpoint_out(address.index());
-            read_reg!(endpoint_out, ep, DOEPCTL, STALL)
+            let ep_regs = regs.endpoint_out(address.index());
+            read_reg!(endpoint_out, ep_regs, DOEPCTL, STALL)
         }
         UsbDirection::In => {
-            let ep = usb.endpoint_in(address.index());
-            read_reg!(endpoint_in, ep, DIEPCTL, STALL)
+            let ep_regs = regs.endpoint_in(address.index());
+            read_reg!(endpoint_in, ep_regs, DIEPCTL, STALL)
         }
     };
     stall != 0
@@ -39,14 +39,14 @@ pub fn is_stalled(usb: UsbRegisters, address: EndpointAddress) -> bool {
 /// Arbitrates access to the endpoint-specific registers and packet buffer memory.
 pub struct Endpoint {
     descriptor: EndpointDescriptor,
-    usb: UsbRegisters,
+    regs: UsbRegisters,
 }
 
 impl Endpoint {
     pub fn new<USB: UsbPeripheral>(descriptor: EndpointDescriptor) -> Endpoint {
         Endpoint {
             descriptor,
-            usb: UsbRegisters::new::<USB>(),
+            regs: UsbRegisters::new::<USB>(),
         }
     }
 
@@ -81,12 +81,12 @@ impl EndpointIn {
                 other => panic!("Unsupported EP0 size: {}", other),
             };
 
-            let regs = self.usb.endpoint_in(self.index() as usize);
-            write_reg!(endpoint_in, regs, DIEPCTL, MPSIZ: mpsiz as u32, SNAK: 1);
-            write_reg!(endpoint_in, regs, DIEPTSIZ, PKTCNT: 0, XFRSIZ: self.descriptor.max_packet_size as u32);
+            let ep_regs = self.regs.endpoint_in(self.index() as usize);
+            write_reg!(endpoint_in, ep_regs, DIEPCTL, MPSIZ: mpsiz as u32, SNAK: 1);
+            write_reg!(endpoint_in, ep_regs, DIEPTSIZ, PKTCNT: 0, XFRSIZ: self.descriptor.max_packet_size as u32);
         } else {
-            let regs = self.usb.endpoint_in(self.index() as usize);
-            write_reg!(endpoint_in, regs, DIEPCTL,
+            let ep_regs = self.regs.endpoint_in(self.index() as usize);
+            write_reg!(endpoint_in, ep_regs, DIEPCTL,
                 SNAK: 1,
                 USBAEP: 1,
                 EPTYP: self.descriptor.ep_type.to_bm_attributes() as u32,
@@ -98,27 +98,27 @@ impl EndpointIn {
     }
 
     pub fn deconfigure(&self, _cs: CriticalSection<'_>) {
-        let regs = self.usb.endpoint_in(self.index() as usize);
+        let ep_regs = self.regs.endpoint_in(self.index() as usize);
 
         // deactivating endpoint
-        modify_reg!(endpoint_in, regs, DIEPCTL, USBAEP: 0);
+        modify_reg!(endpoint_in, ep_regs, DIEPCTL, USBAEP: 0);
 
         // TODO: flushing FIFO
 
         // disabling endpoint
-        if read_reg!(endpoint_in, regs, DIEPCTL, EPENA) != 0 && self.index() != 0 {
-            modify_reg!(endpoint_in, regs, DIEPCTL, EPDIS: 1)
+        if read_reg!(endpoint_in, ep_regs, DIEPCTL, EPENA) != 0 && self.index() != 0 {
+            modify_reg!(endpoint_in, ep_regs, DIEPCTL, EPDIS: 1)
         }
 
         // clean EP interrupts
-        write_reg!(endpoint_in, regs, DIEPINT, 0xff);
+        write_reg!(endpoint_in, ep_regs, DIEPINT, 0xff);
 
         // TODO: deconfiguring TX FIFO
     }
 
     pub fn write(&self, buf: &[u8]) -> Result<()> {
-        let ep = self.usb.endpoint_in(self.index() as usize);
-        if self.index() != 0 && read_reg!(endpoint_in, ep, DIEPCTL, EPENA) != 0 {
+        let ep_regs = self.regs.endpoint_in(self.index() as usize);
+        if self.index() != 0 && read_reg!(endpoint_in, ep_regs, DIEPCTL, EPENA) != 0 {
             return Err(UsbError::WouldBlock);
         }
 
@@ -129,19 +129,19 @@ impl EndpointIn {
         if !buf.is_empty() {
             // Check for FIFO free space
             let size_words = (buf.len() + 3) / 4;
-            if size_words > read_reg!(endpoint_in, ep, DTXFSTS, INEPTFSAV) as usize {
+            if size_words > read_reg!(endpoint_in, ep_regs, DTXFSTS, INEPTFSAV) as usize {
                 return Err(UsbError::WouldBlock);
             }
         }
 
         #[cfg(feature = "fs")]
-        write_reg!(endpoint_in, ep, DIEPTSIZ, PKTCNT: 1, XFRSIZ: buf.len() as u32);
+        write_reg!(endpoint_in, ep_regs, DIEPTSIZ, PKTCNT: 1, XFRSIZ: buf.len() as u32);
         #[cfg(feature = "hs")]
-        write_reg!(endpoint_in, ep, DIEPTSIZ, MCNT: 1, PKTCNT: 1, XFRSIZ: buf.len() as u32);
+        write_reg!(endpoint_in, ep_regs, DIEPTSIZ, MCNT: 1, PKTCNT: 1, XFRSIZ: buf.len() as u32);
 
-        modify_reg!(endpoint_in, ep, DIEPCTL, CNAK: 1, EPENA: 1);
+        modify_reg!(endpoint_in, ep_regs, DIEPCTL, CNAK: 1, EPENA: 1);
 
-        fifo_write(self.usb, self.index(), buf);
+        fifo_write(self.regs, self.index(), buf);
 
         Ok(())
     }
@@ -173,12 +173,12 @@ impl EndpointOut {
                 other => panic!("Unsupported EP0 size: {}", other),
             };
 
-            let regs = self.usb.endpoint0_out();
-            write_reg!(endpoint0_out, regs, DOEPTSIZ0, STUPCNT: 1, PKTCNT: 1, XFRSIZ: self.descriptor.max_packet_size as u32);
-            modify_reg!(endpoint0_out, regs, DOEPCTL0, MPSIZ: mpsiz as u32, EPENA: 1, CNAK: 1);
+            let ep_regs = self.regs.endpoint0_out();
+            write_reg!(endpoint0_out, ep_regs, DOEPTSIZ0, STUPCNT: 3, PKTCNT: 1, XFRSIZ: self.descriptor.max_packet_size as u32);
+            modify_reg!(endpoint0_out, ep_regs, DOEPCTL0, MPSIZ: mpsiz as u32, EPENA: 1, CNAK: 1);
         } else {
-            let regs = self.usb.endpoint_out(self.index() as usize);
-            write_reg!(endpoint_out, regs, DOEPCTL,
+            let ep_regs = self.regs.endpoint_out(self.index() as usize);
+            write_reg!(endpoint_out, ep_regs, DOEPCTL,
                 SD0PID_SEVNFRM: 1,
                 CNAK: 1,
                 EPENA: 1,
@@ -190,18 +190,18 @@ impl EndpointOut {
     }
 
     pub fn deconfigure(&self, _cs: CriticalSection<'_>) {
-        let regs = self.usb.endpoint_out(self.index() as usize);
+        let ep_regs = self.regs.endpoint_out(self.index() as usize);
 
         // deactivating endpoint
-        modify_reg!(endpoint_out, regs, DOEPCTL, USBAEP: 0);
+        modify_reg!(endpoint_out, ep_regs, DOEPCTL, USBAEP: 0);
 
         // disabling endpoint
-        if read_reg!(endpoint_out, regs, DOEPCTL, EPENA) != 0 && self.index() != 0 {
-            modify_reg!(endpoint_out, regs, DOEPCTL, EPDIS: 1)
+        if read_reg!(endpoint_out, ep_regs, DOEPCTL, EPENA) != 0 && self.index() != 0 {
+            modify_reg!(endpoint_out, ep_regs, DOEPCTL, EPDIS: 1)
         }
 
         // clean EP interrupts
-        write_reg!(endpoint_out, regs, DOEPINT, 0xff);
+        write_reg!(endpoint_out, ep_regs, DOEPINT, 0xff);
     }
 
     pub fn read(&self, buf: &mut [u8]) -> Result<usize> {
