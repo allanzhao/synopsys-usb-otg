@@ -8,6 +8,9 @@ compile_error!("choose only one USB mode");
 #[cfg(not(any(feature = "fs", feature = "hs")))]
 compile_error!("select USB mode feature (fs/hs)");
 
+// Must go first so macros are visible to other modules
+mod fmt;
+
 mod endpoint;
 mod endpoint_memory;
 

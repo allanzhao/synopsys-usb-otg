@@ -1,3 +1,5 @@
+use crate::fmt;
+
 use crate::ral::{
     modify_reg, otg_device, otg_global, otg_global_dieptxfx, otg_pwrclk, read_reg, write_reg,
 };
