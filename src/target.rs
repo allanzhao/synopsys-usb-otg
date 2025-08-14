@@ -1,7 +1,5 @@
 //! Target-specific definitions
 
-use vcell::VolatileCell;
-
 use crate::ral::register::RWRegister;
 use crate::ral::{
     endpoint0_out, endpoint_in, endpoint_out, otg_device, otg_global, otg_global_dieptxfx,
@@ -25,12 +23,17 @@ pub fn fifo_write(regs: UsbRegisters, channel: impl Into<usize>, mut buf: &[u8])
     }
 }
 
-pub fn fifo_read_into(regs: UsbRegisters, buf: &[VolatileCell<u32>]) {
+pub fn fifo_read_into(regs: UsbRegisters, mut buf: &mut [u8]) {
     let fifo = regs.fifo(0);
 
-    for p in buf {
+    while buf.len() >= 4 {
         let word = fifo.read();
-        p.set(word);
+        buf[..4].copy_from_slice(&word.to_ne_bytes());
+        buf = &mut buf[4..];
+    }
+    if !buf.is_empty() {
+        let word = fifo.read();
+        buf.copy_from_slice(&word.to_ne_bytes()[..buf.len()]);
     }
 }
 

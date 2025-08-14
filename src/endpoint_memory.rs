@@ -2,9 +2,7 @@
 use crate::target::{fifo_read_into, UsbRegisters};
 use crate::UsbPeripheral;
 use core::marker::PhantomData;
-use core::slice;
 use usb_device::{Result, UsbError};
-use vcell::VolatileCell;
 
 #[derive(Eq, PartialEq)]
 pub enum EndpointBufferState {
@@ -14,23 +12,21 @@ pub enum EndpointBufferState {
 }
 
 pub struct EndpointBuffer {
-    buffer: &'static mut [VolatileCell<u32>],
     data_size: u16,
     has_data: bool,
     is_setup: bool,
 }
 
 impl EndpointBuffer {
-    pub fn new(buffer: &'static mut [u32]) -> Self {
+    pub fn new() -> Self {
         Self {
-            buffer: unsafe { &mut *(buffer as *mut [u32] as *mut [VolatileCell<u32>]) },
             data_size: 0,
             has_data: false,
             is_setup: false,
         }
     }
 
-    pub fn read_packet(&mut self, mut buf: &mut [u8]) -> Result<usize> {
+    pub fn read_packet(&mut self, buf: &mut [u8], usb: UsbRegisters) -> Result<usize> {
         if !self.has_data {
             return Err(UsbError::WouldBlock);
         }
@@ -41,45 +37,17 @@ impl EndpointBuffer {
             return Err(UsbError::BufferOverflow);
         }
 
-        let mut index = 0;
-        let mut current_size = data_size;
-        while current_size >= 4 {
-            let word = self.buffer[index].get();
-            index += 1;
-
-            let bytes = word.to_ne_bytes();
-            buf[..4].copy_from_slice(&bytes);
-            buf = &mut buf[4..];
-
-            current_size -= 4;
-        }
-        if current_size > 0 {
-            let word = self.buffer[index].get();
-            let bytes = word.to_ne_bytes();
-            buf[..current_size].copy_from_slice(&bytes[..current_size]);
-        }
+        fifo_read_into(usb, &mut buf[..data_size]);
 
         self.has_data = false;
 
         Ok(data_size)
     }
 
-    pub fn fill_from_fifo(
-        &mut self,
-        usb: UsbRegisters,
-        data_size: u16,
-        is_setup: bool,
-    ) -> Result<()> {
+    pub fn fill_from_fifo(&mut self, data_size: u16, is_setup: bool) -> Result<()> {
         if self.has_data {
             return Err(UsbError::WouldBlock);
         }
-
-        if data_size as usize > self.capacity() {
-            return Err(UsbError::BufferOverflow);
-        }
-
-        let words = (data_size as usize + 3) / 4;
-        fifo_read_into(usb, &self.buffer[..words]);
 
         self.is_setup = is_setup;
         self.data_size = data_size;
@@ -99,15 +67,11 @@ impl EndpointBuffer {
             EndpointBufferState::Empty
         }
     }
-
-    pub fn capacity(&self) -> usize {
-        self.buffer.len() * 4
-    }
 }
 
 impl Default for EndpointBuffer {
     fn default() -> Self {
-        EndpointBuffer::new(&mut [])
+        EndpointBuffer::new()
     }
 }
 
@@ -141,11 +105,7 @@ impl<USB: UsbPeripheral> EndpointMemoryAllocator<USB> {
         self.next_free_offset += size_words;
         self.max_size_words = core::cmp::max(self.max_size_words, size_words);
 
-        let buffer = unsafe {
-            let ptr = self.memory.as_mut_ptr().add(offset);
-            slice::from_raw_parts_mut(ptr, size_words)
-        };
-        Ok(EndpointBuffer::new(buffer))
+        Ok(EndpointBuffer::new())
     }
 
     pub fn allocate_tx_buffer(&mut self, ep_number: u8, size: usize) -> Result<()> {

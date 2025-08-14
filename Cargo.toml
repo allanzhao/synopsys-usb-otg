@@ -12,7 +12,6 @@ keywords = ["no-std", "embedded", "usb"]
 [dependencies]
 critical-section = "1.0"
 embedded-hal = "0.2.4"
-vcell = "0.1.0"
 usb-device = "0.3"
 ral-registers = "0.1.3"
 

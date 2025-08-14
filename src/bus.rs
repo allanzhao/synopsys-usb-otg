@@ -708,9 +708,7 @@ impl<USB: UsbPeripheral> usb_device::bus::UsbBus for UsbBus<USB> {
                                 read_reg!(otg_global, regs.global(), GRXSTSP); // pop GRXSTSP
 
                                 let is_setup = status == 0x06;
-                                buffer
-                                    .fill_from_fifo(*regs, data_size as u16, is_setup)
-                                    .ok();
+                                buffer.fill_from_fifo(data_size as u16, is_setup).ok();
 
                                 // Re-enable the endpoint, F446-like chips only
                                 if core_id == 0x0000_2000

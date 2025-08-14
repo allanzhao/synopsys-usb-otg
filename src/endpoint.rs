@@ -205,7 +205,7 @@ impl EndpointOut {
     }
 
     pub fn read(&self, buf: &mut [u8]) -> Result<usize> {
-        critical_section::with(|cs| self.buffer.borrow_ref_mut(cs).read_packet(buf))
+        critical_section::with(|cs| self.buffer.borrow_ref_mut(cs).read_packet(buf, self.regs))
     }
 
     pub fn buffer_state(&self) -> EndpointBufferState {
