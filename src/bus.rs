@@ -297,8 +297,11 @@ impl<USB: UsbPeripheral> EndpointAllocator<USB> {
     fn alloc_in(&mut self, config: &EndpointConfig) -> Result<EndpointIn> {
         let descr = Self::alloc(&mut self.bitmap_in, config, UsbDirection::In)?;
 
-        self.memory_allocator
-            .allocate_tx_buffer(descr.address.index() as u8, descr.max_packet_size as usize)?;
+        // Allocate enough space in FIFO for two maximum-length packets
+        self.memory_allocator.allocate_tx_buffer(
+            descr.address.index() as u8,
+            descr.max_packet_size as usize * 2,
+        )?;
         let ep = EndpointIn::new::<USB>(descr);
 
         Ok(ep)
@@ -307,9 +310,10 @@ impl<USB: UsbPeripheral> EndpointAllocator<USB> {
     fn alloc_out(&mut self, config: &EndpointConfig) -> Result<EndpointOut> {
         let descr = Self::alloc(&mut self.bitmap_out, config, UsbDirection::Out)?;
 
+        // Allocate enough space in FIFO for two maximum-length packets
         let buffer = self
             .memory_allocator
-            .allocate_rx_buffer(descr.max_packet_size as usize)?;
+            .allocate_rx_buffer(descr.max_packet_size as usize * 2)?;
         let ep = EndpointOut::new::<USB>(descr, buffer);
 
         Ok(ep)
